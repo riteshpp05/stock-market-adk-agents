@@ -1,0 +1,21 @@
+---
+name: technical-tradingview
+description: Framework for analyzing TradingView technical consensus, multi-timeframe indicators (RSI, MACD, Bollinger Bands, EMA/SMA crossovers, ATR), volume confirmation, and support/resistance levels.
+---
+
+# Technical & TradingView Analysis Skill
+
+Use this skill whenever evaluating price action, indicators, or TradingView consensus signals.
+
+## Rules
+1. **Confluence over single indicators:** Never issue a bullish or bearish technical call from one indicator alone. Look for alignment across at least 3 of:
+   - Trend structure (price vs EMA-20, SMA-50, SMA-200; Golden/Death cross)
+   - Momentum (RSI-14 zone & slope, MACD line vs signal & histogram trend)
+   - Volatility & position (Bollinger Band %B, ATR-14 as % of price)
+   - Volume confirmation (latest volume vs 20-day average)
+   - TradingView summary rating (`STRONG_BUY`, `BUY`, `NEUTRAL`, `SELL`, `STRONG_SELL`) across oscillators and moving averages
+2. **Avoid chasing extremes:**
+   - RSI > 70 in a stretched move (>2 std dev above EMA-20) signals overbought pullback risk, not a clean entry.
+   - RSI < 30 inside a strong downtrend (below SMA-50 & SMA-200) can stay oversold; require momentum stabilization or support bounce.
+3. **Define concrete levels:** Always cite numeric support, resistance, and ATR-based invalidation/stop-loss reference levels directly from tool outputs. Never invent prices.
+4. **Data hygiene:** If TradingView live consensus fails (unsupported ticker or rate limit), fall back explicitly to the local pandas indicator calculations and disclose the source.

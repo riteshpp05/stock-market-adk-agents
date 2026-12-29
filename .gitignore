@@ -1,0 +1,77 @@
+# Environments & Python
+.venv/
+venv/
+ENV/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+wheels/
+.Python
+
+# Testing, typing & lint caches
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.tox/
+.nox/
+
+# Secrets & local config (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+credentials*.json
+service-account*.json
+token*.json
+
+# Runtime data, SQLite databases, logs & ADK state
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.jsonl
+*.jsonl.*
+*.log
+logs/
+.adk/
+
+# Notebooks & temp artifacts
+.ipynb_checkpoints/
+tmp/
+temp/
+*.tmp
+*.bak
+*.swp
+*.swo
+
+# IDEs & editors
+.vscode/
+.idea/
+*.sublime-*
+
+# OS files
+Thumbs.db
+Thumbs.db:encryptable
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+._*

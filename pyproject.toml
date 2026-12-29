@@ -1,0 +1,33 @@
+[project]
+name = "stock-market-adk-agent"
+version = "0.2.0"
+description = "Multi-agent stock research, forecasting, TradingView analysis, alerting, and voice-calling system built on Google ADK."
+requires-python = ">=3.11"
+dependencies = [
+    "google-adk>=2.17,<3",
+    "yfinance>=1.9,<2",
+    "pandas>=3.0,<4",
+    "numpy>=2.0,<3",
+    "scikit-learn>=1.5,<2",
+    "fastapi>=0.140,<1",
+    "uvicorn>=0.40,<1",
+    "pydantic-settings>=2.10,<3",
+    "httpx>=0.28,<1",
+    "python-dotenv>=1.0,<2",
+    "feedparser>=6.0,<7",
+    "tradingview-ta>=3.3,<4",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8,<10",
+    "pytest-asyncio>=1.0,<2",
+]
+mcp = [
+    "google-adk[mcp]>=2.17,<3",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
