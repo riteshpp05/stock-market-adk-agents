@@ -36,6 +36,34 @@ _CATALYST_PATTERNS = {
 }
 
 _SENTIMENT_PRIOR_WEIGHT = 3.0
+_finbert_pipeline: Any = None
+_finbert_attempted = False
+
+
+def _score_with_finbert(text: str) -> float | None:
+    """Lazy-load optional local ProsusAI/finbert pipeline only when USE_FINBERT_SENTIMENT=true."""
+    global _finbert_pipeline, _finbert_attempted
+    if not _finbert_attempted:
+        _finbert_attempted = True
+        try:
+            from transformers import pipeline
+
+            _finbert_pipeline = pipeline("sentiment-analysis", model="ProsusAI/finbert")
+        except Exception:
+            _finbert_pipeline = None
+    if _finbert_pipeline is None:
+        return None
+    try:
+        out = _finbert_pipeline(text[:512])[0]
+        label = str(out.get("label") or "").lower()
+        conf = float(out.get("score") or 0.0)
+        if label == "positive":
+            return round(conf, 2)
+        if label == "negative":
+            return round(-conf, 2)
+        return 0.0
+    except Exception:
+        return None
 
 
 def score_headline_sentiment(text: str) -> float:
@@ -202,19 +230,28 @@ def fetch_stock_news(ticker: str, max_items: int = 12) -> dict[str, Any]:
     seen_titles: set[str] = set()
     articles: list[dict[str, Any]] = []
     catalyst_counts: dict[str, int] = {}
+    use_finbert = settings.use_finbert_sentiment
+    sentiment_engine = "lexicon"
     for item in raw_items:
         norm = re.sub(r"\W+", " ", item["title"].lower()).strip()
         if not norm or norm in seen_titles:
             continue
         seen_titles.add(norm)
         combined = f"{item['title']} {item['summary']}"
-        sent = score_headline_sentiment(combined)
+        sent: float | None = _score_with_finbert(combined) if use_finbert else None
+        if sent is not None:
+            sentiment_engine = "finbert"
+        else:
+            sent = score_headline_sentiment(combined)
         catalysts = detect_catalysts(combined)
         for c in catalysts:
             catalyst_counts[c] = catalyst_counts.get(c, 0) + 1
         articles.append({**item, "sentiment_score": sent, "catalysts": catalysts})
         if len(articles) >= limit:
             break
+
+    if use_finbert and sentiment_engine == "lexicon":
+        warnings.append("USE_FINBERT_SENTIMENT=true but FinBERT model unavailable; fell back to lexicon.")
 
     all_scores = [a["sentiment_score"] for a in articles]
     scored_count = sum(1 for s in all_scores if s != 0.0)
@@ -226,6 +263,7 @@ def fetch_stock_news(ticker: str, max_items: int = 12) -> dict[str, Any]:
         "ticker": symbol,
         "article_count": len(articles),
         "scored_article_count": scored_count,
+        "sentiment_engine": sentiment_engine,
         "sources_used": sources_used,
         "aggregate_sentiment_score": avg_sentiment,
         "sentiment_bias": bias,

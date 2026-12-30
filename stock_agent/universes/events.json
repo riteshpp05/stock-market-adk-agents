@@ -1,0 +1,32 @@
+[
+  {
+    "date": "2027-01-26",
+    "ticker": "USD",
+    "title": "FOMC meeting (tentative)",
+    "source": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+  },
+  {
+    "date": "2027-01-27",
+    "ticker": "USD",
+    "title": "FOMC meeting (tentative)",
+    "source": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
+  },
+  {
+    "date": "2027-02-03",
+    "ticker": "INR",
+    "title": "RBI Monetary Policy Committee meeting",
+    "source": "https://www.rbi.org.in/Scripts/FS_PressRelease.aspx?prid=62422"
+  },
+  {
+    "date": "2027-02-04",
+    "ticker": "INR",
+    "title": "RBI Monetary Policy Committee meeting",
+    "source": "https://www.rbi.org.in/Scripts/FS_PressRelease.aspx?prid=62422"
+  },
+  {
+    "date": "2027-02-05",
+    "ticker": "INR",
+    "title": "RBI Monetary Policy Committee meeting",
+    "source": "https://www.rbi.org.in/Scripts/FS_PressRelease.aspx?prid=62422"
+  }
+]

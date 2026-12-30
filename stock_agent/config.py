@@ -28,8 +28,9 @@ class Settings(BaseSettings):
     tradingview_mcp_args: str = "--from,git+https://github.com/atilaahmettaner/tradingmcp,tradingmcp"
     tradingview_mcp_sse_url: str = ""
 
-    # Optional News API
+    # Optional News API & FinBERT local sentiment model
     marketaux_api_key: str = ""
+    use_finbert_sentiment: bool = False
 
     # Alert & Calling Channels
     telegram_bot_token: str = ""
@@ -41,6 +42,7 @@ class Settings(BaseSettings):
     public_webhook_base_url: str = ""
     bolna_api_key: str = ""
     bolna_agent_id: str = ""
+    bolna_callback_secret: str = ""
     alert_webhook_url: str = ""
 
     # API & Webhook Security
@@ -51,9 +53,12 @@ class Settings(BaseSettings):
 
     # Safety & Escalation Guardrails
     allow_live_calls: bool = False
+    scanner_enabled: bool = True
+    scanner_universes: str = "watchlist"
     allow_live_sms: bool = False
     allow_live_telegram: bool = False
-    min_call_confidence: float = 0.72
+    min_call_confidence: float = 0.62
+    min_call_confluence: int = 85
     min_alert_cooldown_seconds: int = 900
     max_daily_calls: int = 5
     max_daily_alerts: int = 30

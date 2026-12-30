@@ -17,5 +17,6 @@ Use this skill whenever evaluating price action, indicators, or TradingView cons
 2. **Avoid chasing extremes:**
    - RSI > 70 in a stretched move (>2 std dev above EMA-20) signals overbought pullback risk, not a clean entry.
    - RSI < 30 inside a strong downtrend (below SMA-50 & SMA-200) can stay oversold; require momentum stabilization or support bounce.
-3. **Define concrete levels:** Always cite numeric support, resistance, and ATR-based invalidation/stop-loss reference levels directly from tool outputs. Never invent prices.
-4. **Data hygiene:** If TradingView live consensus fails (unsupported ticker or rate limit), fall back explicitly to the local pandas indicator calculations and disclose the source.
+3. **Objective S/R & Regime First:** Prefer Volume-Weighted KDE + DBSCAN S/R zones and ADX-14/benchmark regime output from `analyze_structure_and_patterns`. Never invent prices; cite exact support, resistance, neckline, and ATR-based stop levels from tool outputs.
+4. **Pattern Discipline:** Double Bottoms, H&S Bottoms, and Three Line Strike setups carry more weight only when volume-confirmed and aligned with the broader index (`^GSPC` / `^NSEI`) trend.
+5. **Data hygiene:** If TradingView live consensus fails (unsupported ticker or rate limit), fall back explicitly to the local pandas indicator calculations and disclose the source.

@@ -1,0 +1,86 @@
+{
+  "ADBE": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "b43b148c2ab4c16528afbb20e8f5a3bc38fd134f85c291d308d22c8391e20f91"
+  },
+  "CSCO": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "0ea0b64b8641222e73deaf4a7ebd6e9fb1d1523fd1442cedd04c61cee0dd9b60"
+  },
+  "V": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "2f8f8bb8b580a566afc0f7b9c06a01307750d4e1425ff2522f567e11d85ab34c"
+  },
+  "MA": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "fd9de92f3d26300e1b5b73e05857f4cf04b7cdac47005aff2a48ec3f0547f6dd"
+  },
+  "MCD": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "376f52aef13f5cb4fc4b38a2176d93a631a3f87310704e73adfe6b1abb3fc1eb"
+  },
+  "NFLX": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "47814d72df68f6140c1b0d609549693ab0dddfaff59a3be58c4c700908dc8b6f"
+  },
+  "BA": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "f1c472b55d7ae738e88a5c6d76e8dc67e85e3c271fb9498301d1420fbcb848df"
+  },
+  "F": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "7ba377f196ef9ca827a5e6d328ad5addbec3f86b7deb1c4bf143dea37f1e72ce"
+  },
+  "PFE": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "f8a8a2557240fa438bc631db008c7042d81b6ce40a43531fb7d35d26376d76e6"
+  },
+  "WFC": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "4cde0f0adc61e11951913ba8312f9bbb7c0115d4e1d6694ec1d81a229c599d51"
+  },
+  "UNH": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "5331b2c713fd9f704e4dcad7b5af28a0f4be80e52f6f0ad15c8e1a73268733fa"
+  },
+  "AMGN": {
+    "removed": [],
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "rows": 3266,
+    "sha256": "576850afbe6c25dd7dc4f7ca6fcf9de645185ea00084a9d2c08f0992fb7bbf3e"
+  }
+}

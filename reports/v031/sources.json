@@ -1,0 +1,94 @@
+{
+  "AAPL": {
+    "ticker": "AAPL",
+    "sha256": "5cdffe7487c6a5d717a0a1aa17023e1a864e90e68f74c492f94975886cef8b65",
+    "raw_rows": 3266,
+    "used_rows": 3266,
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "dividends": 52,
+    "splits": 2,
+    "repaired": [],
+    "removed": [],
+    "benchmark_missing": []
+  },
+  "^GSPC": {
+    "ticker": "^GSPC",
+    "sha256": "9055628d8d12a108be9e3ab08ac8ffe33c6b4390842d0367bf70b4a37d0c7a00",
+    "raw_rows": 3266,
+    "used_rows": 3266,
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "dividends": 0,
+    "splits": 0,
+    "repaired": [],
+    "removed": []
+  },
+  "NVDA": {
+    "ticker": "NVDA",
+    "sha256": "918902226a2a438d3783b8dc121112ec0d1066fdc5b29bbb364ff42a3caf6ab4",
+    "raw_rows": 3266,
+    "used_rows": 3266,
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "dividends": 52,
+    "splits": 2,
+    "repaired": [],
+    "removed": [],
+    "benchmark_missing": []
+  },
+  "RELIANCE.NS": {
+    "ticker": "RELIANCE.NS",
+    "sha256": "569f4a15241600d6950a86882d26430047faf129da216374a9e22823bda27b9a",
+    "raw_rows": 3204,
+    "used_rows": 3200,
+    "first": "2014-01-01",
+    "last": "2026-12-28",
+    "dividends": 13,
+    "splits": 2,
+    "repaired": [
+      "2025-03-18"
+    ],
+    "removed": [
+      "2014-04-24",
+      "2014-10-15",
+      "2026-01-15"
+    ],
+    "benchmark_missing": [
+      "2020-11-14"
+    ]
+  },
+  "^NSEI": {
+    "ticker": "^NSEI",
+    "sha256": "342dfa5705dff497cb9838245ad6136061621d45147c6163617e216bc44e7adb",
+    "raw_rows": 3191,
+    "used_rows": 3190,
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "dividends": 0,
+    "splits": 0,
+    "repaired": [],
+    "removed": []
+  },
+  "TCS.NS": {
+    "ticker": "TCS.NS",
+    "sha256": "797b50aac81b40dcf381f0c1c4c191262899a3f4ba63d38830499450dd692360",
+    "raw_rows": 3204,
+    "used_rows": 3200,
+    "first": "2014-01-01",
+    "last": "2026-12-28",
+    "dividends": 53,
+    "splits": 1,
+    "repaired": [
+      "2025-03-18"
+    ],
+    "removed": [
+      "2014-04-24",
+      "2014-10-15",
+      "2026-01-15"
+    ],
+    "benchmark_missing": [
+      "2020-11-14"
+    ]
+  }
+}

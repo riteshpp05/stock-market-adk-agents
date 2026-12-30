@@ -1,6 +1,6 @@
 # Stock Market Multi-Agent System (Google ADK) — Complete Documentation
 
-> **Version:** `0.2.0`  
+> **Current build · v0.9.0 paper preview.** Read the [current operations guide](README.md#v090-paper-research-desk), [validation report](reports/v034/REPORT.md) and [acceptance checklist](GOAL.md). The architecture reference below describes the original v0.2.0 system. TradingView now queues paper scans and live voice delivery requires independent approval.
 > **Framework:** Google Agent Development Kit (`google-adk==2.17.1`)  
 > **Workspace:** `Stock market agent/`  
 > **Status:** Safe & verified for local dry-run testing, live market/TradingView/news/forecast tool execution, and hardened FastAPI endpoints. Live Gemini LLM runs, Telegram/SMS/Voice delivery, and external MCP connections require credentials in `.env`.
@@ -18,7 +18,7 @@ This project implements:
 1. **Multi-agent Google ADK hierarchy** (`stock_agent/agent.py`) running 4 parallel analysts → parallel Bull vs. Bear debate → calibrated synthesis trader → risk & escalation officer.
 2. **Deterministic Python tools** (`stock_agent/tools/`) for live US, Indian (NSE/BSE), and Crypto market data, TradingView live consensus + local TA fallback, news + dampened sentiment, purged walk-forward ML forecasting + backtesting, SQLite watchlist/alerts/predictions, Telegram/SMS/webhook alerts, and Twilio/Bolna voice calls.
 3. **Optional TradingView MCP connector** (`McpToolset` in `stock_agent/tools/mcp_connectors.py`) supporting stdio (`atilaahmettaner/tradingmcp`) or SSE.
-4. **Global ADK Plugins** (`stock_agent/plugins/`) for rotated JSONL audit logging and safety guardrails (live-order block, ticker validation, voice-call confidence cap).
+4. **Global ADK Plugins** (`stock_agent/plugins/`) for rotated JSONL audit logging and safety guardrails (live-order block, ticker validation, voice-call evidence validation).
 5. **Progressive-disclosure ADK Skills** (`stock_agent/skills/*/SKILL.md`) loaded lazily via `SkillToolset` + `load_skill_from_dir`.
 6. **Hardened FastAPI Gateway** (`stock_agent/server.py`) with fail-closed TradingView webhooks, optional `X-API-Key` auth, HMAC-signed TwiML endpoint, non-blocking worker threads, and automatic ADK session cleanup.
 7. **Automated Security & Unit Test Suite** (`tests/test_suite.py`) verifying every core path, race condition, edge case, and API guard.
@@ -50,7 +50,7 @@ flowchart TD
     T2["FastAPI POST /analyze"] --> COORD
     T3["TradingView POST /webhooks/tradingview"] --> COORD
 
-    COORD -->|"Watchlist / History / Manual test"| QUICK["manage_watchlist / list_recent_alerts / send_alert / place_voice_call"]
+    COORD -->|"Watchlist / History / Manual test"| QUICK["manage_watchlist / list_recent_alerts / send_alert"]
     COORD -->|"Full Analysis"| PIPE["stock_research_pipeline (SequentialAgent)"]
 
     subgraph P1["Stage 1: market_analyst_team (ParallelAgent)"]
@@ -71,7 +71,7 @@ flowchart TD
     SYN --> RISK["Stage 4: risk_and_alert_officer"]
 
     RISK -->|"MEDIUM (0.60-0.71)"| ALERT["send_alert (Telegram + Webhook)"]
-    RISK -->|"HIGH (>= 0.72 + aligned)"| ESC["send_alert (TG + SMS + Webhook) + place_voice_call (Twilio / Bolna)"]
+    RISK -->|"HIGH (verified setup)"| ESC["send_alert (TG + SMS + Webhook) + place_voice_call (Twilio / Bolna)"]
 
     PLUG["Global ADK Plugins: AuditAndTelemetryPlugin + RiskAndCompliancePlugin"] -.->|"Observe & Guard"| COORD
     DB[("SQLite WAL: alerts, watchlist, predictions")] --- ALERT
@@ -115,7 +115,7 @@ Stock market agent/
 │   ├── plugins/
 │   │   ├── __init__.py
 │   │   ├── audit.py                 # AuditAndTelemetryPlugin (locked, 5 MB rotated JSONL, leak-free)
-│   │   └── guardrails.py            # RiskAndCompliancePlugin (live-order block, ticker check, call confidence cap)
+│   │   └── guardrails.py            # RiskAndCompliancePlugin (live-order block, ticker check, call evidence validation)
 │   └── skills/
 │       ├── technical-tradingview/SKILL.md
 │       ├── fundamental-valuation/SKILL.md
@@ -158,13 +158,13 @@ Stock market agent/
   - `sign_twiml_id` / `verify_twiml_signature` — HMAC-SHA256 signing for Twilio TwiML retrieval.
   - `manage_watchlist(action, ticker, notes)` — catches invalid tickers cleanly (returns error dict instead of throwing).
 - **`calling.py`**
-  - `place_voice_call(ticker, direction, confidence, summary, price, stop_loss, provider)` — enforces `MIN_CALL_CONFIDENCE`, atomic cooldown, and `MAX_DAILY_CALLS`. Auto-selects **Bolna AI** if `BOLNA_API_KEY` + `BOLNA_AGENT_ID` are set, otherwise **Twilio Voice**. Uses signed `/voice/twiml/{record_id}?sig=...` when `PUBLIC_WEBHOOK_BASE_URL` and signing secret are configured; otherwise inline XML-escaped TwiML. Defaults to `dry_run`.
+  - `place_voice_call(ticker, provider="auto")` — recomputes the setup and enforces probability, completeness, confluence, benchmark, regime, reward/risk, sample count, atomic journal reservation, cooldown, and `MAX_DAILY_CALLS`. Auto-selects **Bolna AI** if `BOLNA_API_KEY` + `BOLNA_AGENT_ID` are set, otherwise **Twilio Voice**. Uses signed `/voice/twiml/{record_id}?sig=...` when `PUBLIC_WEBHOOK_BASE_URL` and signing secret are configured; otherwise inline XML-escaped TwiML. Defaults to `dry_run`.
 - **`mcp_connectors.py`**
   - `build_tradingview_mcp_toolset()` — returns `McpToolset` via SSE or stdio when `TRADINGVIEW_MCP_ENABLED=true` and `google-adk[mcp]` / `mcp` are installed; safely returns `None` otherwise.
 
 ### 5.2 ADK Plugins (`stock_agent/plugins/`)
 - **`AuditAndTelemetryPlugin`** — thread-safe, 5 MB rotated JSONL writer (`data/audit.jsonl` → `audit.jsonl.1`), keyed by `(invocation_id, function_call_id, tool_name)`, records `agent_start`/`end`/`error`, `tool_start`/`end`/`error`, `model_error`, and pops timing entries cleanly on errors (zero memory leak).
-- **`RiskAndCompliancePlugin`** — hard-blocks any tool matching live-order keywords (`place_order`, `execute_trade`, `submit_order`, `buy_stock`, `sell_stock`), validates/normalizes `ticker` arguments, and caches verified `forecast_stock_price` confidence per `(invocation_id, ticker)` (bounded `OrderedDict`, max 500 entries) so LLM-supplied `place_voice_call` confidence cannot exceed `verified_confidence + 0.15`.
+- **`RiskAndCompliancePlugin`** — hard-blocks any tool matching live-order keywords (`place_order`, `execute_trade`, `submit_order`, `buy_stock`, `sell_stock`), validates/normalizes `ticker` arguments, and rejects caller-supplied voice evidence. See `tools/decision_engine.py` and the README for eligibility and paper tracking.
 
 ### 5.3 ADK Skills (`stock_agent/skills/*/SKILL.md`)
 Cached via `@lru_cache(maxsize=8)` and loaded lazily by `SkillToolset`:
@@ -203,7 +203,8 @@ Copy `.env.example` to `.env` before running LLM or live integrations:
 | `ALLOW_LIVE_TELEGRAM` | `false` | Must be `true` to send real Telegram messages |
 | `ALLOW_LIVE_SMS` | `false` | Must be `true` to send real Twilio SMS |
 | `ALLOW_LIVE_CALLS` | `false` | Must be `true` to place real Twilio/Bolna phone calls |
-| `MIN_CALL_CONFIDENCE` | `0.72` | Minimum calibrated confidence required for a voice call |
+| `MIN_CALL_CONFIDENCE` | `0.62` | Minimum estimated target-first probability |
+| `MIN_CALL_CONFLUENCE` | `85` | Minimum fixed checklist score |
 | `MIN_ALERT_COOLDOWN_SECONDS` | `900` | Per-ticker cooldown (15 minutes) preventing repeat alert/call spam |
 | `MAX_DAILY_ALERTS` | `30` | Max live unique alert groups per UTC day |
 | `MAX_DAILY_CALLS` | `5` | Max live voice calls per UTC day |
@@ -263,7 +264,7 @@ The webhook message is fenced inside `<untrusted_webhook_data>` tags, verified i
 | Method & Path | Auth | Purpose |
 | :--- | :--- | :--- |
 | `GET /health` | None | Status & feature flags |
-| `GET /snapshot/{ticker}` | None | Deterministic tools (runs in threadpool, no LLM key needed) |
+| `GET /snapshot/{ticker}` | X-API-Key when configured | Deterministic tools (runs in threadpool, no LLM key needed) |
 | `POST /analyze` | `X-API-Key` *(if configured)* | Full Google ADK multi-agent analysis |
 | `POST /webhooks/tradingview` | `X-Webhook-Secret` *(fail-closed)* | TradingView trigger → ADK pipeline |
 | `GET /watchlist` / `POST /watchlist` | `X-API-Key` *(if configured)* | Manage persistent SQLite watchlist (`400` on invalid ticker) |
@@ -287,7 +288,7 @@ After building `v0.1.0`, we ran a full senior-engineer audit (`ponytail-audit`) 
 | :---: | :--- | :--- |
 | 1 | Open webhooks when secret blank; unauthenticated endpoints & TwiML reflection | Fail-closed `/webhooks/tradingview` (503), optional `X-API-Key` (`API_AUTH_TOKEN`), HMAC-signed `/voice/twiml/{record_id}` from SQLite |
 | 2 | Check-then-send race & direct-call bypass on cooldown/daily cap; multi-channel alert counted 3× | Atomic `BEGIN IMMEDIATE` `reserve_event` + `finalize_event` inside `alerts.py`/`calling.py`; `COUNT(DISTINCT alert_group_id)` |
-| 3 | Prompt injection via news headlines, webhook `message`, and LLM-inflated call confidence | `<untrusted_webhook_data>` fencing + untrusted-data prompt rules + `RiskAndCompliancePlugin` caps `place_voice_call` confidence at `verified + 0.15` |
+| 3 | Prompt injection via news headlines, webhook `message`, and LLM-inflated call confidence | `<untrusted_webhook_data>` fencing + untrusted-data prompt rules + `RiskAndCompliancePlugin` rejects caller-supplied probabilities |
 | 4 | `uvicorn` didn't export `.env` `GOOGLE_API_KEY` to `os.environ` | Added `load_dotenv(override=False)` in `config.py` |
 | 5 | SQLite connection leaks & lock contention | `contextlib.closing`, `PRAGMA journal_mode=WAL`, `busy_timeout=10000`, one-time schema init |
 | 6 | Blocking sync calls inside `async def` froze FastAPI event loop | Converted `deterministic_snapshot` & sync DB routes to `def` (threadpool) |
@@ -309,7 +310,7 @@ After building `v0.1.0`, we ran a full senior-engineer audit (`ponytail-audit`) 
 ## 9. Verified Test & Live Smoke Evidence
 
 - **Test Suite:** `.venv\Scripts\python.exe -m pytest -v` → **`10 passed, 3 warnings in 16.41s`**
-  - Covers ticker validation & mapping, local TA + purged walk-forward forecast + flat-stock `RSI=50` & finite JSON, SMA/RSI backtest, RSS timeout + sentiment dampening, concurrent 5-thread cooldown race (only 1 allowed), `alert_group_id` daily cap counting, Bolna/Twilio mocked calls, prediction persistence & scoring, plugin error cleanup & confidence capping, ADK graph & `{state_key}` contract check, MCP disabled fallback, fail-closed webhook auth, `API_AUTH_TOKEN`, invalid watchlist `400`, and signed TwiML (`200`/`403`/`404`).
+  - Covers ticker validation & mapping, local TA + purged walk-forward forecast + flat-stock `RSI=50` & finite JSON, SMA/RSI backtest, RSS timeout + sentiment dampening, concurrent 5-thread cooldown race (only 1 allowed), `alert_group_id` daily cap counting, Bolna/Twilio mocked calls, prediction persistence & scoring, plugin error cleanup & voice input validation, ADK graph & `{state_key}` contract check, MCP disabled fallback, fail-closed webhook auth, `API_AUTH_TOKEN`, invalid watchlist `400`, and signed TwiML (`200`/`403`/`404`).
   - Only warnings: 3 expected `google-adk 2.17.1` `ParallelAgent`/`SequentialAgent` deprecation warnings.
 - **Live Tool Smoke Checks (zero LLM key required):**
   - `AAPL` (`v0.2.0`, 5 tools combined in `10.26s`): price `343.76 USD`, `dividend_yield_pct: 0.31`, `return_on_equity_pct: 142.26`, TradingView `BUY` (`13` buy / `3` sell / `10` neutral), local `RSI: 51.0108`, news `5` items (`scored: 2`, dampened sentiment `0.4` vs. `1.0` before), forecast `BULLISH` (`conf: 0.49`, OOS `NEAR_RANDOM`).

@@ -9,7 +9,7 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-from .market_data import compute_indicator_frame, fetch_history_df, normalize_ticker
+from .market_data import completed_daily_bars, compute_indicator_frame, fetch_history_df, normalize_ticker
 
 
 def _finite_or(value: float, fallback: float = 0.0) -> float:
@@ -248,7 +248,10 @@ def forecast_stock_price(ticker: str, horizon_days: int = 5, period: str = "2y")
     try:
         symbol = normalize_ticker(ticker)
         df = fetch_history_df(symbol, period=period, interval="1d")
-        return forecast_stock_df(df, horizon_days=horizon_days, ticker=symbol)
+        from .alerts import save_prediction
+        result = forecast_stock_df(completed_daily_bars(df, symbol), horizon_days=horizon_days, ticker=symbol)
+        result["prediction_id"] = save_prediction(result)
+        return result
     except Exception as exc:
         return {"status": "error", "ticker": ticker, "error": str(exc)}
 
@@ -286,7 +289,7 @@ def backtest_sma_rsi_strategy(ticker: str, period: str = "2y") -> dict[str, Any]
         bh_eq = (1.0 + bh_ret).cumprod()
 
         def _stats(eq: pd.Series, rets: pd.Series) -> dict[str, float]:
-            dd = float((eq / eq.cummax() - 1.0).min())
+            dd = float((eq / eq.cummax().clip(lower=1.0) - 1.0).min())
             std = float(rets.std())
             sharpe = (float(rets.mean()) / std * np.sqrt(252)) if (np.isfinite(std) and std > 0) else 0.0
             return {
@@ -305,5 +308,345 @@ def backtest_sma_rsi_strategy(ticker: str, period: str = "2y") -> dict[str, Any]
             "strategy_sma20_50_rsi": {**_stats(strat_eq, strat_ret), "turnover_events": trades},
             "buy_and_hold": _stats(bh_eq, bh_ret),
         }
+    except Exception as exc:
+        return {"status": "error", "ticker": ticker, "error": str(exc)}
+
+
+def triple_barrier_outcome(
+    df: pd.DataFrame,
+    entry_idx: int,
+    side: str,
+    entry_price: float,
+    stop_loss: float,
+    target_price: float,
+    max_hold_days: int = 12,
+    fee_bps_roundtrip: float = 10.0,
+) -> dict[str, Any]:
+    """Path-dependent Triple-Barrier evaluation (conservative: SL wins same-bar ties)."""
+    if side not in {"LONG", "SHORT"} or max_hold_days < 1 or not 0 <= entry_idx < len(df):
+        raise ValueError("Invalid side, entry index or holding period")
+    if not np.isfinite([entry_price, stop_loss, target_price]).all() or min(entry_price, stop_loss, target_price) <= 0:
+        raise ValueError("Prices must be finite and positive")
+    if not (stop_loss < entry_price < target_price if side == "LONG" else target_price < entry_price < stop_loss):
+        raise ValueError("Invalid barrier order")
+    opens = df["Open"].to_numpy(dtype=float) if "Open" in df else None
+    highs = (df["High"] if "High" in df.columns else df["Close"]).to_numpy(dtype=float)
+    lows = (df["Low"] if "Low" in df.columns else df["Close"]).to_numpy(dtype=float)
+    closes = df["Close"].to_numpy(dtype=float)
+    end_idx = min(len(df) - 1, entry_idx + max_hold_days)
+    fee = fee_bps_roundtrip / 10000.0
+    is_long = side == "LONG"
+
+    exit_idx = end_idx
+    exit_price = float(closes[end_idx])
+    reason = "TIMEOUT"
+
+    for j in range(entry_idx + 1, end_idx + 1):
+        # Opening prices precede intraday extremes. Stop gaps fill at the open.
+        if opens is not None:
+            opening = opens[j]
+            if (opening <= stop_loss if is_long else opening >= stop_loss):
+                exit_idx, exit_price, reason = j, float(opening), "SL"
+                break
+            if (opening >= target_price if is_long else opening <= target_price):
+                exit_idx, exit_price, reason = j, float(target_price), "TP"
+                break
+        hit_sl = lows[j] <= stop_loss if is_long else highs[j] >= stop_loss
+        hit_tp = highs[j] >= target_price if is_long else lows[j] <= target_price
+        if hit_sl:
+            exit_idx, exit_price, reason = j, float(stop_loss), "SL"
+            break
+        if hit_tp:
+            exit_idx, exit_price, reason = j, float(target_price), "TP"
+            break
+
+    raw_ret = ((exit_price / entry_price) - 1.0) if is_long else (1.0 - (exit_price / entry_price))
+    net_ret = raw_ret - fee
+    return {
+        "label": int(reason == "TP"),
+        "net_return": float(net_ret),
+        "exit_reason": reason,
+        "exit_price": exit_price,
+        "exit_idx": int(exit_idx),
+    }
+
+
+def _summarize_trades(returns: list[float]) -> dict[str, Any]:
+    if not returns:
+        return {"trades": 0, "win_rate": 0.0, "avg_return_pct": 0.0, "total_return_pct": 0.0, "profit_factor": 0.0, "max_drawdown_pct": 0.0}
+    arr = np.array(returns, dtype=float)
+    wins = arr[arr > 0]
+    losses = arr[arr <= 0]
+    gross_win = float(np.sum(wins))
+    gross_loss = float(abs(np.sum(losses)))
+    pf = round(gross_win / gross_loss, 2) if gross_loss > 1e-9 else None
+    eq = np.r_[1.0, np.cumprod(1.0 + arr)]
+    peaks = np.maximum.accumulate(eq)
+    dd = float(np.min(eq / peaks - 1.0))
+    return {
+        "trades": int(len(arr)),
+        "win_rate": round(_finite_or(float(np.mean(arr > 0)), 0.0), 3),
+        "avg_return_pct": round(_finite_or(float(np.mean(arr) * 100.0), 0.0), 2),
+        "total_return_pct": round(_finite_or(float((eq[-1] - 1.0) * 100.0), 0.0), 2),
+        "profit_factor": round(pf, 2) if pf is not None else None,
+        "max_drawdown_pct": round(_finite_or(dd * 100.0, 0.0), 2),
+    }
+
+
+def _strategy_evaluator(df: pd.DataFrame, ticker: str, benchmark_df: pd.DataFrame | None):
+    """Prepare backward-looking indicators once and evaluate a requested close."""
+    from .patterns import benchmark_for_ticker, compute_adx
+    from .strategies import evaluate_three_strategies_df
+
+    ind = compute_indicator_frame(df)
+    adx_s = compute_adx(df, 14)
+    vol20_s = ind["close"].pct_change().rolling(20).std()
+    vol_pct_s = vol20_s.rolling(252, min_periods=20).rank(method="max", pct=True).fillna(0.5) * 100.0
+    bench_sym = benchmark_for_ticker(ticker)
+    bench_above_s: pd.Series | None = None
+    if bench_sym and benchmark_df is not None and len(benchmark_df) >= 200:
+        b_close = benchmark_df["Close"].astype(float)
+        sma = b_close.rolling(200).mean()
+        b_above = (b_close > sma).where(sma.notna()).reindex(df.index)
+        bench_above_s = b_above
+
+    feats = _build_features(df)
+    feat_cols = list(feats.columns)
+    strategy_map = {"SR_BOUNCE": 0.0, "TREND_BREAKOUT_PULLBACK": 1.0, "PATTERN_REVERSAL": 2.0}
+    regime_map = {"CHOPPY": 0.0, "TRENDING_DOWN": 1.0, "MEAN_REVERTING": 2.0, "TRENDING_UP": 3.0}
+
+    def _causal_regime(idx: int) -> dict[str, Any]:
+        adx_val = _finite_or(float(adx_s.iloc[idx]), 0.0)
+        price = float(ind["close"].iloc[idx])
+        ema20 = float(ind["ema_20"].iloc[idx])
+        sma50_raw = ind["sma_50"].iloc[idx]
+        sma50 = float(sma50_raw) if pd.notna(sma50_raw) else ema20
+        vp = _finite_or(float(vol_pct_s.iloc[idx]), 50.0)
+        b_flag: bool | None = None
+        if bench_above_s is not None and pd.notna(bench_above_s.iloc[idx]):
+            b_flag = bool(bench_above_s.iloc[idx])
+        if adx_val >= 20.0 and ema20 > sma50 and price >= sma50:
+            reg = "TRENDING_UP"
+        elif adx_val >= 20.0 and ema20 < sma50 and price <= sma50:
+            reg = "TRENDING_DOWN"
+        elif vp >= 85.0 or (adx_val < 16.0 and vp >= 65.0):
+            reg = "CHOPPY"
+        else:
+            reg = "MEAN_REVERTING"
+        return {
+            "regime": reg,
+            "adx_14": round(adx_val, 2),
+            "vol_percentile_252d": round(vp, 1),
+            "benchmark_ticker": bench_sym,
+            "benchmark_above_sma200": b_flag,
+        }
+
+    def evaluate(i: int, fundamentals=None, news=None):
+        row_feats = feats.iloc[i]
+        ev = evaluate_three_strategies_df(
+            df.iloc[: i + 1], ticker, ind=ind.iloc[: i + 1], regime=_causal_regime(i),
+            fundamentals=fundamentals, news=news,
+        )
+        setup = ev.get("best_setup")
+        if setup is None or row_feats.isna().any():
+            return ev, None
+        x_vec = row_feats[feat_cols].to_numpy(dtype=float).tolist() + [
+            _finite_or(float(adx_s.iloc[i]), 0.0),
+            float(strategy_map.get(setup["name"], 0.0)),
+            float(regime_map.get(ev["regime"]["regime"], 2.0)),
+            float(setup["risk_reward"]),
+            float(1.0 if setup["side"] == "LONG" else -1.0),
+        ]
+        return ev, x_vec
+
+    return evaluate
+
+
+def _meta_classifier():
+    return Pipeline([("scaler", StandardScaler()), ("model", LogisticRegression(C=0.5, max_iter=400))])
+
+
+def meta_label_backtest_df(
+    df: pd.DataFrame,
+    ticker: str = "UNKNOWN",
+    *,
+    benchmark_df: pd.DataFrame | None = None,
+    max_hold_days: int = 12,
+    prob_threshold: float = 0.58,
+    fundamentals: dict[str, Any] | None = None,
+    news: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Run rolling strategy signals -> Triple-Barrier labeling -> purged walk-forward Meta-Labeling."""
+    if not 1 <= max_hold_days <= 252 or not 0 <= prob_threshold <= 1:
+        raise ValueError("Invalid horizon or probability threshold")
+    if len(df) < 180:
+        return {"status": "error", "ticker": ticker, "error": f"Insufficient history ({len(df)} bars; need >= 180)."}
+
+    evaluate = _strategy_evaluator(df, ticker, benchmark_df)
+    events: list[dict[str, Any]] = []
+    start_bar = 130
+    last_eval = len(df) - max_hold_days - 1
+    next_allowed = start_bar
+
+    for i in range(start_bar, last_eval + 1):
+        if i < next_allowed:
+            continue
+
+        ev, x_vec = evaluate(i)
+        setup = ev.get("best_setup")
+        if setup is None or x_vec is None:
+            continue
+
+        outcome = triple_barrier_outcome(
+            df,
+            entry_idx=i,
+            side=setup["side"],
+            entry_price=float(setup["entry"]),
+            stop_loss=float(setup["stop_loss"]),
+            target_price=float(setup["target"]),
+            max_hold_days=max_hold_days,
+        )
+        events.append(
+            {
+                "idx": i,
+                "exit_idx": outcome["exit_idx"],
+                "label": outcome["label"],
+                "net_ret": outcome["net_return"],
+                "exit_reason": outcome["exit_reason"],
+                "strategy": setup["name"],
+                "x": x_vec,
+            }
+        )
+        # Avoid overlapping positions in the same ticker
+        next_allowed = outcome["exit_idx"] + 1
+
+    latest_ev, latest_vector = evaluate(len(df) - 1, fundamentals, news)
+    latest_setup = latest_ev.get("best_setup")
+    evidence = {
+        "latest_setup": latest_setup,
+        "latest_regime": latest_ev["regime"],
+        "max_hold_days": max_hold_days,
+    }
+    if len(events) < 12:
+        return {
+            "status": "ok",
+            "ticker": ticker,
+            "as_of_date": str(df.index[-1].date()),
+            **evidence,
+            "oos_evaluated_setups": 0,
+            "total_setups_found": len(events),
+            "historical_setups": _summarize_trades([e["net_ret"] for e in events]),
+            "unfiltered_baseline": _summarize_trades([]),
+            "oos_target_hit_rate": None,
+            "filtered_target_hit_rate": None,
+            "oos_brier_score": None,
+            "meta_labeled_filtered": _summarize_trades([]),
+            "trades_skipped_pct": 0.0,
+            "prob_threshold": prob_threshold,
+            "latest_setup_name": latest_setup["name"] if latest_setup else None,
+            "latest_meta_prob_tp_first": None,
+            "note": f"Only {len(events)} historical setups found (need >= 12 to train purged meta-model).",
+        }
+
+    X = np.array([e["x"] for e in events], dtype=float)
+    y = np.array([e["label"] for e in events], dtype=int)
+    min_train = max(8, int(len(events) * 0.5))
+
+    oos_labels: list[int] = []
+    oos_probs: list[float] = []
+    oos_rets: list[float] = []
+    oos_all_rets: list[float] = []
+
+    for j in range(min_train, len(events)):
+        entry_bar = events[j]["idx"]
+        # Purge: train ONLY on setups whose Triple-Barrier exit completed BEFORE entry_bar
+        tr_idxs = [k for k in range(j) if events[k]["exit_idx"] < entry_bar]
+        if len(tr_idxs) < 6 or len(np.unique(y[tr_idxs])) < 2:
+            continue
+        clf_lr = _meta_classifier()
+        clf_lr.fit(X[tr_idxs], y[tr_idxs])
+        p_tp = float(clf_lr.predict_proba(X[j : j + 1])[0, 1])
+        oos_labels.append(int(y[j]))
+        oos_probs.append(p_tp)
+        oos_all_rets.append(events[j]["net_ret"])
+        if p_tp >= prob_threshold:
+            oos_rets.append(events[j]["net_ret"])
+
+    latest_prob: float | None = None
+    if latest_vector is not None and len(np.unique(y)) >= 2:
+        clf_full = _meta_classifier()
+        clf_full.fit(X, y)
+        lx = np.asarray([latest_vector], dtype=float)
+        latest_prob = float(clf_full.predict_proba(lx)[0, 1])
+
+    skipped_pct = round((1.0 - len(oos_rets) / len(oos_all_rets)) * 100.0, 1) if oos_all_rets else 0.0
+    return {
+        "status": "ok",
+        "ticker": ticker,
+        "as_of_date": str(df.index[-1].date()),
+        "total_setups_found": len(events),
+        **evidence,
+        "oos_evaluated_setups": len(oos_all_rets),
+        "oos_target_hit_rate": float(np.mean(oos_labels)) if oos_labels else None,
+        "oos_brier_score": float(np.mean((np.array(oos_probs) - oos_labels) ** 2)) if oos_labels else None,
+        "fee_bps_roundtrip": 10,
+        "prob_threshold": prob_threshold,
+        "filtered_target_hit_rate": (
+            float(np.mean([y for y, p in zip(oos_labels, oos_probs) if p >= prob_threshold]))
+            if oos_rets else None
+        ),
+        "unfiltered_baseline": _summarize_trades(oos_all_rets),
+        "meta_labeled_filtered": _summarize_trades(oos_rets),
+        "trades_skipped_pct": skipped_pct,
+        "latest_setup_name": latest_setup["name"] if latest_setup else None,
+        "latest_meta_prob_tp_first": latest_prob,
+        "model_note": "Experimental purged walk-forward estimate. Win rate measures profitable exits. Reference-close entries, opening gaps, stop-first ambiguous bars, 10 bps round trip. Historical selection excludes live news and fundamentals.",
+    }
+
+
+def evaluate_meta_labeled_strategies(
+    ticker: str,
+    period: str = "3y",
+    max_hold_days: int = 12,
+    prob_threshold: float = 0.58,
+) -> dict[str, Any]:
+    """Backtest the 3 strategies with Triple-Barrier labeling + purged walk-forward Meta-Labeling.
+
+    Args:
+        ticker: Stock/ETF/crypto symbol (e.g. 'AAPL', 'RELIANCE.NS').
+        period: Historical window fetched from yfinance (default '3y').
+        max_hold_days: Vertical barrier timeout in trading days (default 12).
+        prob_threshold: Minimum P(TP before SL) for meta-filtered trades (default 0.58).
+
+    Returns:
+        Side-by-side unfiltered vs meta-filtered win rate, profit factor, drawdown, and latest setup probability.
+    """
+    try:
+        from .patterns import benchmark_for_ticker
+
+        symbol = normalize_ticker(ticker)
+        df = fetch_history_df(symbol, period=period, interval="1d")
+        from .alerts import score_setup_history
+        df = completed_daily_bars(df, symbol)
+        score_setup_history(symbol, df)
+        bench_sym = benchmark_for_ticker(symbol)
+        bench_df = None
+        if bench_sym:
+            try:
+                bench_df = fetch_history_df(bench_sym, period=period, interval="1d")
+            except Exception:
+                bench_df = None
+        from .market_data import get_fundamentals
+        from .news import fetch_stock_news
+        result = meta_label_backtest_df(
+            df,
+            symbol,
+            benchmark_df=bench_df,
+            fundamentals=get_fundamentals(symbol),
+            news=fetch_stock_news(symbol, max_items=8),
+            max_hold_days=max_hold_days,
+            prob_threshold=prob_threshold,
+        )
+        return result
     except Exception as exc:
         return {"status": "error", "ticker": ticker, "error": str(exc)}

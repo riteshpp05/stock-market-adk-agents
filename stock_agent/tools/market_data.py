@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 
-TICKER_PATTERN = re.compile(r"^[A-Z0-9^][A-Z0-9.\-=]{0,19}$")
+TICKER_PATTERN = re.compile(r"^(?:[A-Z0-9^][A-Z0-9.\-=]{0,19}|[A-Z0-9]+&[A-Z0-9]+\.NS)$")
 
 _TV_EXCHANGE_MAP = {
     "NMS": "NASDAQ",
@@ -368,6 +368,12 @@ def get_fundamentals(ticker: str) -> dict[str, Any]:
                 "debt_to_equity_pct": debt_to_equity_pct,
                 "current_ratio": current_ratio,
                 "free_cash_flow": fcf,
+                "institutional_ownership_pct": _pct_from_decimal(info.get("heldPercentInstitutions")),
+                "insider_ownership_pct": _pct_from_decimal(info.get("heldPercentInsiders")),
+                "audit_risk_score": info.get("auditRisk"),
+                "operating_cash_flow": info.get("operatingCashflow"),
+                "ebitda_to_total_debt": _round_or_none(
+                    info["ebitda"]/info["totalDebt"],3) if info.get("totalDebt") and info.get("ebitda") else None,
                 "dividend_yield_pct": dividend_yield_pct,
                 "current_price": current_price,
                 "analyst_target_mean": target_mean,
@@ -380,3 +386,20 @@ def get_fundamentals(ticker: str) -> dict[str, Any]:
         }
     except Exception as exc:
         return {"status": "error", "ticker": ticker, "error": str(exc)}
+
+
+def completed_daily_bars(df: pd.DataFrame, ticker: str) -> pd.DataFrame:
+    """Exclude today's unfinished session. Use conservative regular closing times."""
+    india = ticker.endswith((".NS", ".BO")) or ticker == "^NSEI"
+    now = pd.Timestamp.now(tz="Asia/Kolkata" if india else "America/New_York")
+    close_minutes = (15 * 60 + 30 if india else 16 * 60) + 10
+    cutoff = now.date()
+    if now.hour * 60 + now.minute < close_minutes:
+        cutoff -= pd.Timedelta(days=1)
+    bars = df[df.index.date <= cutoff]
+    if bars.empty or not bars.index.is_monotonic_increasing or not bars.index.is_unique:
+        raise ValueError("Missing, unordered or duplicate daily bars")
+    prices = bars[["Open", "High", "Low", "Close"]].to_numpy(dtype=float)
+    if not np.isfinite(prices).all() or (prices <= 0).any() or (prices[:, 1] < prices[:, 2]).any():
+        raise ValueError("Invalid daily prices")
+    return bars

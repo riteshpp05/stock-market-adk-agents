@@ -1,0 +1,111 @@
+{
+  "AAPL": {
+    "ticker": "AAPL",
+    "sha256": "5cdffe7487c6a5d717a0a1aa17023e1a864e90e68f74c492f94975886cef8b65",
+    "raw_rows": 3266,
+    "used_rows": 3266,
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "dividends": 52,
+    "splits": 2,
+    "repaired": [],
+    "removed": [],
+    "sector": "XLK",
+    "sector_sha256": "7c02ae8ea221a6832357bfa91ab8903ead797042ce93d1af798000877bec2505",
+    "sector_missing": [],
+    "sector_rows": 3266,
+    "benchmark": "^GSPC",
+    "benchmark_sha256": "9055628d8d12a108be9e3ab08ac8ffe33c6b4390842d0367bf70b4a37d0c7a00",
+    "adjusted_sha256": "0188cc9bdca2577b45d31ef6ba8d1a46e3e6458ea0ca0a14605d929cb6f68187"
+  },
+  "NVDA": {
+    "ticker": "NVDA",
+    "sha256": "918902226a2a438d3783b8dc121112ec0d1066fdc5b29bbb364ff42a3caf6ab4",
+    "raw_rows": 3266,
+    "used_rows": 3266,
+    "first": "2014-01-02",
+    "last": "2026-12-28",
+    "dividends": 52,
+    "splits": 2,
+    "repaired": [],
+    "removed": [],
+    "sector": "SMH",
+    "sector_sha256": "157b8dd6198d9524e2e2b5dca43e51ac404793b301cfade580738c9ee770b599",
+    "sector_missing": [],
+    "sector_rows": 3266,
+    "benchmark": "^GSPC",
+    "benchmark_sha256": "9055628d8d12a108be9e3ab08ac8ffe33c6b4390842d0367bf70b4a37d0c7a00",
+    "adjusted_sha256": "6a940612254ef2aa34f9128bc65969f48d1b85f50c34c829f34342636f61bf9e"
+  },
+  "RELIANCE.NS": {
+    "ticker": "RELIANCE.NS",
+    "sha256": "569f4a15241600d6950a86882d26430047faf129da216374a9e22823bda27b9a",
+    "raw_rows": 3204,
+    "used_rows": 3200,
+    "first": "2014-01-01",
+    "last": "2026-12-28",
+    "dividends": 13,
+    "splits": 2,
+    "repaired": [
+      "2025-03-18"
+    ],
+    "removed": [
+      "2014-04-24",
+      "2014-10-15",
+      "2026-01-15"
+    ],
+    "sector": "^CNXENERGY",
+    "sector_sha256": "2b9679e1dd3d58020a21375cd7090dcae5073ff068415be62adb90570d5582d5",
+    "sector_missing": [
+      "2020-11-14",
+      "2021-01-01",
+      "2021-01-22",
+      "2021-02-15",
+      "2021-02-17",
+      "2021-05-05",
+      "2021-05-11",
+      "2021-05-20",
+      "2021-05-25",
+      "2021-05-31",
+      "2021-07-05",
+      "2022-12-26",
+      "2024-01-01",
+      "2024-02-19",
+      "2025-01-01",
+      "2025-02-01",
+      "2026-01-01"
+    ],
+    "sector_rows": 3182,
+    "benchmark": "^NSEI",
+    "benchmark_sha256": "342dfa5705dff497cb9838245ad6136061621d45147c6163617e216bc44e7adb",
+    "adjusted_sha256": "f7182098d49c4ebdd7a1b1f03301efd7e53cad5e0e2bf6b0950679cc8ca3fc66"
+  },
+  "TCS.NS": {
+    "ticker": "TCS.NS",
+    "sha256": "797b50aac81b40dcf381f0c1c4c191262899a3f4ba63d38830499450dd692360",
+    "raw_rows": 3204,
+    "used_rows": 3200,
+    "first": "2014-01-01",
+    "last": "2026-12-28",
+    "dividends": 53,
+    "splits": 1,
+    "repaired": [
+      "2025-03-18"
+    ],
+    "removed": [
+      "2014-04-24",
+      "2014-10-15",
+      "2026-01-15"
+    ],
+    "sector": "^CNXIT",
+    "sector_sha256": "d7a71c59b1b5101da3e60b9ceeff9969e4c0315c2ae8327a74f6e34e3ee3714d",
+    "sector_missing": [
+      "2020-11-14",
+      "2025-02-01"
+    ],
+    "sector_rows": 3197,
+    "benchmark": "^NSEI",
+    "benchmark_sha256": "342dfa5705dff497cb9838245ad6136061621d45147c6163617e216bc44e7adb",
+    "adjusted_sha256": "d15d1e12a359be3d71543fd9fb259fb918e890832833eac48dcda550544ab8cc"
+  }
+}

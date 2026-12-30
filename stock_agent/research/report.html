@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock Agent · Historical validation · v0.3.1</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f7f3;color:#172f31;font:16px/1.55 system-ui,sans-serif;margin:auto;padding:36px 4%;max-width:1250px}
+header{border-top:5px solid #176963;padding:22px 0 14px}small,label,svg text{color:#55666a;fill:#55666a;font-size:13px}
+h1,h2,p,figure{margin:0}h1{font-size:clamp(30px,4vw,48px);letter-spacing:-.04em;line-height:1.13;margin:10px 0}
+h2{font-size:23px;letter-spacing:-.025em;margin:30px 0 6px}p{max-width:82ch;margin-bottom:10px}
+label{font-weight:600}select{display:block;background:white;color:#172f31;border:1px solid #ccd6d4;border-radius:6px;padding:8px;font:15px system-ui}
+section,.chart,figure{background:white;border:1px solid #d8dfde;border-radius:10px;padding:16px}section{overflow:auto;margin:14px 0}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%;font-size:14px}th,td{white-space:nowrap;border-bottom:1px solid #e3e9e6;text-align:right;padding:8px}
+th{font-size:12px;color:#55666a}td:first-child,th:first-child{text-align:left}tbody tr:hover{background:#f6f7f3}
+.up{color:#166760}.down{color:#a13445}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.flex{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:10px 0}span{font-weight:600;font-size:14px}
+svg{display:block;width:100%}.chart svg{max-width:335px}a{color:#176963}article{flex:1;min-width:240px}
+@media(max-width:670px){.grid{grid-template-columns:1fr}section{padding:8px}body{padding:20px 3%}}
+@media print{section,figure,.chart{break-inside:avoid}body{padding:0}select{border:0}table{font-size:11px}th,td{padding:4px}}
+</style>
+<header><small>STOCK AGENT &nbsp; / &nbsp; VALIDATION 0.3.1 &nbsp; / &nbsp; 02 JAN 2020 – 28 DEC 2026</small>
+<h1>Do the alerts add value?</h1>
+<p>@SUMMARY@</p></header>
+<div class="flex">
+<label>Evaluation window<select id="period"><option value="full">2020–26 · full</option><option value="early">2020–24 · early</option><option value="late">2025–26 · late</option></select></label>
+<label>Round-trip cost assumption<select id="fee"><option value="local">US 10 bp · India 34 bp</option><option value="reference">Both 10 bp</option><option value="stress">US 20 bp · India 68 bp</option><option value="gross">Zero</option></select></label>
+</div>
+<section><table><thead><tr><th>Cumulative return</th><th>Buy &amp; hold</th><th>v0.2 SMA / RSI</th><th>All setups</th><th>ML ≥ 58%</th><th>ML ≥ 62%</th></tr></thead><tbody id="summary"></tbody></table></section>
+<label>Stock detail<select id="ticker"><option>AAPL</option><option>NVDA</option><option>RELIANCE.NS</option><option>TCS.NS</option></select></label>
+<section><table><thead><tr><th>Policy</th><th>Annualized</th><th>Max drawdown</th><th>Exposure</th><th>Trades</th><th>Profitable</th><th>Profit factor</th><th>Mean trade</th><th>TP / SL / Time</th></tr></thead><tbody id="details"></tbody></table></section>
+<small>Local currency, adjusted prices, no leverage or cash yield. Each period starts in cash. Exposure counts sessions held for any part of the day. End-of-window liquidations count in returns but fall outside TP / SL / timeout. Filters apply to estimated probability alone.</small>
+<h2>Growth of one unit</h2>
+<p>Full period at local cost assumptions. Each plot uses its own logarithmic scale. The dashed line marks starting capital.</p>
+<div class="flex">@LEGEND@</div><div class="grid">@NAV@</div>
+<h2>How reliable were the forecasts?</h2>
+<div class="chart flex">@CAL@<article><p>@QUALITY@</p>
+<p>@SELECTION@ These are the same entry opportunities, unlike the independent portfolios above where skipping a trade frees up cash for later signals.</p>
+<small>Full horizon only. Each dot is a 20-point probability bin with a 95% Wilson interval. The diagonal shows perfect calibration. Hover over a dot to see its sample size.</small></article></div>
+<h2>What to test next</h2><p>Check reward/risk at the actual fill, benchmark simpler models against a historical base rate, and validate on additional stocks before changing thresholds. Historical news and fundamentals were unavailable, so this is a price-based study of four selected stocks.</p>
+<p><a href="REPORT.md">Method and findings</a> · <a href="comparison.csv">All scenarios</a> · <a href="trades.csv">Trade ledger</a> · <a href="attribution.csv">Attribution</a> · <a href="sources.json">Inputs</a></p>
+<script>
+const rows=@DATA@, names=@NAMES@;
+const el=id=>document.getElementById(id);
+const pct=x=>x==null?'—':(x*100).toFixed(2)+'%';
+const cell=x=>'<td class="'+(x<0?'down':x>0?'up':'')+'">'+pct(x)+'</td>';
+function refresh(){
+ const subset=rows.filter(r=>r.window===el('period').value && r.scenario===el('fee').value);
+ el('summary').innerHTML=[...new Set(subset.map(r=>r.ticker))].map(t=>'<tr><td><b>'+t+'</b></td>'+subset.filter(r=>r.ticker===t).map(r=>cell(r.total)).join('')+'</tr>').join('');
+ el('details').innerHTML=subset.filter(r=>r.ticker===el('ticker').value).map(r=>'<tr><td>'+names[r.policy]+'</td>'+cell(r.cagr)+cell(r.drawdown)+'<td>'+pct(r.exposure)+'</td><td>'+r.trades+'</td><td>'+pct(r.profitable)+'</td><td>'+(r.profit_factor==null?'—':r.profit_factor.toFixed(2))+'</td>'+cell(r.expectancy)+'<td>'+(r.tp+r.sl+r.timeout?[r.tp,r.sl,r.timeout].join(' / '):'—')+'</td></tr>').join('');
+}
+document.querySelectorAll('select').forEach(s=>s.onchange=refresh);refresh();
+</script></html>

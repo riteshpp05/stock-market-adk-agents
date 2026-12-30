@@ -1,0 +1,25 @@
+{
+  "release": "BLOCKED",
+  "reason": "Independent paper observation and robust lift required",
+  "stocks": 12,
+  "events": 1439,
+  "metrics": {
+    "base": {
+      "brier_gap": 0.0,
+      "trades": 0
+    },
+    "catboost_cal": {
+      "brier_gap": 0.0024134619712442946,
+      "trades": 0
+    },
+    "lightgbm_cal": {
+      "brier_gap": 0.00338263517897245,
+      "trades": 0
+    },
+    "logistic_cal": {
+      "brier_gap": 0.0017157013703920788,
+      "trades": 0
+    }
+  },
+  "model_version": "0.3.3"
+}

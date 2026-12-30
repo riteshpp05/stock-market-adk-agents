@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock Agent · Research desk</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f5f6;margin:0;color:#192f3d;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#112c38;color:white;padding:20px 4%;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+h1,h2,p{margin:0}h1{font-size:24px;letter-spacing:-.8px}h2{font-size:17px;letter-spacing:-.3px;margin-bottom:10px}
+main{max-width:1480px;margin:auto;padding:20px 4%}section,article{background:white;border:1px solid #dfe6ea;border-radius:12px;padding:18px;margin-bottom:14px;min-width:0;overflow:auto}
+.flex{display:flex;align-items:center;gap:9px;flex-wrap:wrap}input,select,button{background:white;color:#203849;font:inherit;border:1px solid #cad5d9;border-radius:7px;padding:8px 11px;max-width:100%}button{cursor:pointer;font-weight:550}button:hover{background:#e1f4ee;color:#134638}button.go{background:#126757;color:white;border-color:#126757}
+small,.muted{color:#566d79;font-size:13px}header small{color:#b6e6dc}.pill{background:#fff3d6;color:#85551e;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:650}
+.grid{display:grid;grid-template-columns:32% minmax(0,1fr);gap:14px}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}td,th{padding:9px 4px;text-align:right;border-bottom:1px solid #ebf0f1}td:first-child,th:first-child{text-align:left}th{font-weight:500;color:#576f7b}.pos{color:#08735e}.neg{color:#ae3f40}
+#stocks{max-height:600px;overflow:auto}#stocks button{background:none;border:none;padding:0;color:inherit}tr.selected{background:#e3f3ed}
+#chart svg{display:block;width:100%}#chart text{font:12px system-ui;fill:#455b67}#status{margin:10px 0;color:#51616d}#reply{margin-top:10px;font-weight:550}
+#ask{flex:1}#price{font-size:25px;font-weight:650}details{margin:10px 0}summary{cursor:pointer}a{color:#126757}#why{padding:10px;background:#f3f6f7;border-radius:6px;margin:10px 0}
+@media(max-width:875px){.grid,.two{display:block}main{padding:12px}section{padding:12px}#stocks{max-height:220px}}
+</style>
+<header><div><h1>Stock Agent</h1><small>RESEARCH DESK　 /　 PAPER ONLY</small></div><div class="flex"><span class="pill" id="release">Release blocked</span><input type="password" id="key" placeholder="API key if configured" autocomplete="off"><button id="connect">Refresh</button></div></header>
+<main>
+<div class="flex"><select id="group" aria-label="Scan universe"><option>core</option></select><button class="go" id="run">Queue scan</button>
+<input id="symbol" placeholder="AAPL or TCS.NS" size="15"><button id="add">Add to watchlist</button><button id="remove">Remove</button></div>
+<div id="status" role="status">Loading…</div><div id="watch" class="muted"></div>
+<div class="two" id="breadth"></div>
+<div class="grid"><section><h2>Relative strength</h2><small>63 sessions vs local index · percentage points</small><div id="stocks"></div></section>
+<section><div class="flex"><h1 id="name">Select a stock</h1><span id="price"></span></div><small id="source"></small>
+<div id="chart"></div><div id="levels"></div><div id="why">Queue a scan to see completed sessions.</div>
+<div class="two"><div><b class="pos">Bull case</b><p id="bull"></p></div><div><b class="neg">Bear case</b><p id="bear"></p></div></div>
+<details open><summary>Market context</summary><p id="context"></p></details><details><summary>Company metrics and events</summary><div id="metrics"></div></details>
+<h2>Ask about this record</h2><div class="flex"><input id="ask" placeholder="Why was this setup skipped?"><button id="send">Ask</button><button id="mic">Speak</button><button id="read">Read aloud</button></div>
+<p id="reply"></p><small>Setup, risk, size, news or trend. Voice input may use your browser’s speech service.</small></section></div>
+<div class="two" id="books"></div>
+<section><h2>Model validation</h2><div id="validation"></div></section>
+<section><h2>Recent alerts and failed scans</h2><div id="audit"></div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),num=n=>n==null?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:2}),txt=(id,t)=>$(id).textContent=t;
+let state,focusId,voiceId;
+async function api(path,body){
+ const r=await fetch(path,{method:body?'POST':'GET',headers:{'X-API-Key':$('key').value,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
+ if(!r.ok)throw Error(r.status===401?'Enter your API key and refresh.':(await r.json()).detail||'Request failed');return r.json();
+}
+function safe(fn){return async()=>{try{await fn()}catch(e){txt('status',String(e))}}}
+function line(node,value){let p=document.createElement('p');p.textContent=value;node.append(p)}
+function panel(id,title){let a=document.createElement('article'),h=document.createElement('h2');h.textContent=title;a.append(h);$(id).append(a);return a}
+function chart(r){
+ const bars=r.bars, s=r.setup, levels=s?[s.stop_loss,s.entry,s.target]:[];
+ const lo=Math.min(...bars.map(b=>b[3]),...levels),hi=Math.max(...bars.map(b=>b[2]),...levels);
+ const y=v=>18+216*(hi-v)/(hi-lo||1);
+ let html='<svg viewBox="0 0 800 265" role="img" aria-label="70 adjusted daily candles">';
+ for(let i=0;i<=4;i++){let v=lo+(hi-lo)*i/4;html+='<path stroke="#e3eaee" d="M0 '+y(v)+'H716"/><text x="728" y="'+(y(v)+4)+'">'+num(v)+'</text>'}
+ bars.forEach(([date,o,h,l,c],i)=>{let x=8+i*10,color=c>=o?'#147963':'#c34d48';
+ html+='<g fill="'+color+'"><title>'+date+' · '+[o,h,l,c].join(' / ')+'</title><path stroke="'+color+'" d="M'+x+' '+y(h)+'V'+y(l)+'"/><rect x="'+(x-3)+'" y="'+Math.min(y(o),y(c))+'" width="6" height="'+Math.max(1,Math.abs(y(o)-y(c)))+'"/></g>'});
+ levels.forEach((v,i)=>html+='<path stroke="'+['#ba4545','#3367bf','#17705b'][i]+'" stroke-dasharray="6 3" d="M0 '+y(v)+'H716"/>');
+ $('chart').innerHTML=html+'<text x="0" y="257">'+bars[0][0]+'</text><text x="630" y="257">'+r.day+'</text></svg>'
+}
+function select(r){
+ if(focusId!==r.id)txt('reply','');focusId=r.id;
+ txt('name',r.ticker);txt('price',r.currency+' '+num(r.close));txt('source',r.day+' · '+r.sector+' · '+r.source+' · #'+r.id);
+ chart(r);let s=r.setup;
+ txt('levels',s?s.name+' · '+s.side+' · Entry '+num(s.entry)+' · Stop '+num(s.stop_loss)+' · Target '+num(s.target)+' · R/R '+s.risk_reward:'No triggered setup');
+ txt('why',r.reasons.join(' · ')||'Paper sizing: '+r.paper_qty+' shares, conditional next open');
+ txt('bull',r.bull.join(' · ')||'—');txt('bear',r.bear.join(' · ')||'—');
+ txt('context',[r.regime.regime,...Object.entries(r.trends).map(([k,v])=>k+' '+v),'Relative volume '+r.rvol+'×','63-bar VWAP '+num(r.vwap63),'Volume node '+num(r.volume_node),'OBV change '+num(r.obv20),'A/D change '+num(r.ad20),'Volume divergence '+(r.divergence?'yes':'no'),'Volatility index '+num(r.volatility)].join(' · '));
+ let m=$('metrics');m.replaceChildren();line(m,Object.entries(r.financial).filter(([k,v])=>v!=null).map(([k,v])=>k+' '+v).join(' · ')||'Company metrics unavailable or not shortlisted.');
+ for(let e of r.events)line(m,e.date+' · '+e.title);
+ if(r.official?.delivery_pct!=null)line(m,'NSE delivery '+num(r.official.delivery_pct)+'% on '+r.official.date);
+ if(r.official?.institutional_net)line(m,'NSE market-wide net flows · '+Object.entries(r.official.institutional_net).map(([k,v])=>k+' '+num(v)).join(' · '));
+ if(r.outlook)line($('context'),'Five-session directional estimate '+num(100*r.outlook.prob)+'% up · historical rate '+num(100*r.outlook.base)+'% · research only');
+ r.headlines.forEach(a=>{let p=document.createElement('a');p.textContent=(a.published||'')+' '+a.title;if(/^https?:\/\//.test(a.url)){p.href=a.url;p.target='_blank';p.rel='noopener noreferrer'}m.append(p,document.createElement('br'))});
+ document.querySelectorAll('#stocks tr').forEach(n=>n.classList.toggle('selected',n.dataset.id==r.id))
+}
+async function load(){
+ state=await api('/desk');let g=$('group').value;$('group').replaceChildren(...state.groups.map(i=>new Option(i,i)));$('group').value=g;
+ txt('status','Updated '+new Date().toLocaleTimeString()+' · '+(Object.entries(state.queue).map(([k,v])=>v+' '+k).join(' · ')||'Queue a core scan to begin'));
+ txt('watch','Watchlist · '+(state.watchlist.map(r=>r.ticker).join(', ')||'Empty'));
+ for(let id of ['breadth','books','audit','validation'])$(id).replaceChildren();
+ for(let m of state.market){let a=panel('breadth',m.currency+' · '+m.day+' · '+m.n+' scanned');line(a,num(m.breadth*100)+'% above SMA50');line(a,Object.entries(m.sectors).sort((a,b)=>b[1]-a[1]).slice(0,4).map(([k,v])=>k+' '+v+' pp').join(' · '))}
+ let table=document.createElement('table');table.innerHTML='<tr><th>Stock</th><th>Close</th><th>RS</th></tr>';
+ state.items.sort((a,b)=>b.relative-a.relative).forEach(r=>{let tr=table.insertRow();tr.dataset.id=r.id;let b=document.createElement('button');b.textContent=r.ticker;b.onclick=()=>select(r);tr.insertCell().append(b);tr.insertCell().textContent=num(r.close);let v=tr.insertCell();v.textContent=r.relative;v.className=r.relative>0?'pos':'neg'});
+ $('stocks').replaceChildren(table);let current=state.items.find(r=>r.id===focusId);if(current||state.items.length)select(current||state.items[0]);
+ for(let b of state.portfolios){let a=panel('books',b.currency+' paper portfolio');line(a,'Equity '+num(b.equity)+' · Free cash '+num(b.cash));line(a,'Open risk '+num(b.open_risk)+' · 5% stress '+num(b.stress_5pct));line(a,'Daily '+num(b.daily)+' · Weekly '+num(b.weekly));b.positions.forEach(p=>line(a,p.ticker+' × '+p.qty+' · '+p.state+' · Stop '+num(p.stop)))}
+ let v=state.release;txt('release','Release '+v.release);line($('validation'),(v.events||0)+' test events · Brier difference from baseline, lower is better');
+ if(state.observation){
+   let o=state.observation;
+   line($('validation'),'Forward direction · '+o.forecasts+' recorded · '+o.resolved+' resolved · Brier '+num(o.brier)+' · baseline '+num(o.baseline));
+   for(let m of state.market)line($('breadth').children[state.market.indexOf(m)],m.advances+' advancing · '+m.declines+' declining');
+ }
+ Object.entries(v.metrics||{}).forEach(([k,d])=>line($('validation'),k+' · '+d.brier_gap.toFixed(5)+' · '+d.trades+' qualified'));
+ [...state.errors,...state.alerts].forEach(r=>line($('audit'),r.ticker+' · '+(r.error||r.message)));
+}
+$('connect').onclick=safe(load);
+$('run').onclick=safe(async()=>{let r=await api('/desk/scan/'+$('group').value,{});await load();txt('status',r.added+' queued · '+r.duplicates+' already queued for this session')});
+for(let action of ['add','remove'])$(action).onclick=safe(async()=>{await api('/watchlist',{action,ticker:$('symbol').value});await load()});
+$('send').onclick=safe(async()=>{if(!focusId)throw Error('Select a completed scan.');let id=focusId,r=await api('/desk/ask/'+id,{question:$('ask').value});if(id===focusId)txt('reply',r.answer)});
+$('read').onclick=safe(()=>{speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance($('reply').textContent))});
+$('mic').onclick=safe(()=>{let R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R)throw Error('Voice input unavailable. Type a question.');let rec=new R();voiceId=focusId;rec.onresult=e=>{if(voiceId===focusId){$('ask').value=e.results[0][0].transcript;$('send').click()}};rec.start()});
+safe(load)();setInterval(safe(load),30000);
+</script></html>

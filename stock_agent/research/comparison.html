@@ -1,0 +1,67 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stock Agent · Strategy comparison 0.3.2</title>
+<style>
+*{box-sizing:border-box}body{max-width:1230px;padding:28px 4% 48px;background:#f6f7f3;color:#182d32;font:16px/1.5 system-ui,sans-serif;margin:auto;font-variant-numeric:tabular-nums}header{border-top:5px solid #176963;padding-top:18px}
+h1,h2,p{margin:0}h1{font-size:clamp(27px,4vw,46px);line-height:1.1;letter-spacing:-.04em;margin:12px 0}h2{font-size:21px;letter-spacing:-.02em;margin-top:26px}
+p{max-width:88ch;margin:6px 0}small,label,th{font-size:13px;color:#54676c}
+nav,.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+select{display:block;width:100%;padding:9px;border:1px solid #c6d5d4;border-radius:6px;background:white;font:14px system-ui;color:#182d32}
+section,.card{border:1px solid #dce2dd;background:white;border-radius:10px;padding:14px}
+.card strong{display:block;font-size:25px;letter-spacing:-.02em}.card small{display:block}
+section{overflow:auto;margin:14px 0;max-height:680px;padding-top:0}
+table{border-collapse:collapse;font-size:14px;width:100%}
+td,th{padding:8px 10px;border-bottom:1px solid #e9edeb;text-align:right;white-space:nowrap}
+th{background:white;position:sticky;top:0;z-index:1;text-transform:uppercase;letter-spacing:.04em}
+td:first-child,th:first-child{text-align:left}
+.up{color:#126552}.down{color:#a6394b}a{color:#126552}
+button{font:inherit;text-align:left;cursor:pointer;background:transparent;color:#214854;border:none;padding:0}button:hover{text-decoration:underline}
+tr.active{background:#dcefeb;font-weight:650}tr:hover{background:#edf5f4}tr.base{background:#faefdd}
+@media(max-width:750px){nav,.cards{grid-template-columns:repeat(2,minmax(0,1fr))}body{padding:18px 3%}.card{padding:10px}td,th{padding:7px}}
+</style>
+<header><small>STOCK AGENT &nbsp; / &nbsp; RESEARCH 0.3.2 &nbsp; / &nbsp; 02 JAN 2020 – 28 DEC 2026</small>
+<h1>How did entry and exit changes perform?</h1>
+<p>Compare 26 experiments with five previous strategies. The same four stocks were used in earlier research. Treat these results as exploratory and keep live calls off.</p></header>
+<nav>
+<label>Window<select id="window"><option value="full">2020–26 · full</option><option value="early">2020–24 · early</option><option value="late">2025–26 · late</option></select></label>
+<label>Round-trip costs<select id="scenario"><option value="local">US 10 bp · India 34 bp</option><option value="reference">Both 10 bp</option><option value="stress">US 20 bp · India 68 bp</option><option value="gross">Zero</option></select></label>
+<label>Reference strategy<select id="baseline"><option value="All">v0.3.1 · All setups</option><option value="SMA_RSI">v0.2 · SMA / RSI</option><option value="Hold">Buy &amp; hold</option><option value="ML58">v0.3.1 · ML 58%</option><option value="ML62">v0.3.1 · ML 62%</option></select></label>
+<label>Table metric<select id="metric"><option value="total">Cumulative return</option><option value="delta">Return vs reference (pp)</option><option value="drawdown">Maximum drawdown</option><option value="cagr">Annualized return</option><option value="exposure">Sessions exposed</option><option value="trades">Trades</option><option value="profit_factor">Profit factor</option><option value="profitable">Profitable trades</option><option value="expectancy">Mean trade</option><option value="sharpe">Sharpe ratio</option></select></label>
+</nav>
+<h2 id="title"></h2><p id="detail"></p>
+<div class="cards" id="highlights"></div>
+<small>Cards show cumulative net return and the difference in percentage points from the selected reference. Each window starts flat. A 0% return with no trades means cash throughout.</small>
+<h2>Side-by-side results</h2>
+<small>Choose a strategy name to update the cards above. The gold row marks the reference.</small>
+<section><table><thead><tr><th id="quantity">Strategy</th><th>AAPL</th><th>NVDA</th><th>RELIANCE.NS</th><th>TCS.NS</th></tr></thead><tbody id="table"></tbody></table></section>
+<p><b>Fixed</b> uses a two-ATR stop, a four-ATR target and a 12-session limit on new entries. <b>Runner</b> removes the profit cap, trails the highest completed high by three ATR and exits within 63 sessions. The initial objective still determines eligibility.</p>
+<p>All experiments require a next-open fill within 2% of the signal price and at least 1.5 reward/risk after costs. Higher fees can change which trades qualify. The original five controls retain their own rules.</p>
+<p><a href="REPORT.md">Findings</a> · <a href="PROTOCOL.md">Rule definitions</a> · <a href="comparison.csv">All scenarios</a> · <a href="trades.csv">Executed trades</a> · <a href="openings.csv">Opening decisions</a> · <a href="equity.csv">Equity curves</a></p>
+<script>
+const rows=@ROWS@;
+const stocks=['AAPL','NVDA','RELIANCE.NS','TCS.NS'];
+const labels={Hold:'Buy & hold',SMA_RSI:'v0.2 · SMA / RSI',All:'v0.3.1 · All setups',ML58:'v0.3.1 · ML 58%',ML62:'v0.3.1 · ML 62%',Guard:'Guard · original signals',Guard58:'Guard · ML 58%',Guard62:'Guard · ML 62%',Bracket63:'Original · fixed 63 sessions',Trail12:'Original · ATR trail 12',Trail63:'Original · ATR trail 63',ATR_bracket:'Original · two-ATR stop',Bounce:'Support bounce',Trend:'Breakout or pullback',Breakout:'Breakout only',Pullback:'Pullback only',Reversal:'Pattern reversal',EMA:'EMA trend',Weekly:'Weekly + daily trend',MarketRS:'Market relative strength',SectorRS:'Sector relative strength',Donchian:'Donchian breakout',Contraction:'Volatility contraction',Regime:'Regime switching'};
+function nameOf(p){if(labels[p])return labels[p];const [key,exit]=p.split('_');return labels[key]+' · '+exit;}
+const el=id=>document.getElementById(id), color=x=>x>0?'up':x<0?'down':'';
+function fmt(x,m){if(x==null)return '—';if(m==='trades')return String(x);if(['profit_factor','sharpe'].includes(m))return x.toFixed(2);return (100*x).toFixed(2)+(m==='delta'?' pp':'%');}
+let selected='Weekly_runner';
+function refresh(){
+ const data=rows.filter(r=>r.window===el('window').value && r.scenario===el('scenario').value);
+ const base=el('baseline').value, metric=el('metric').value;
+ const byKey=new Map(data.map(r=>[r.policy+r.ticker,r]));
+ const policies=[...new Set(data.map(r=>r.policy))];
+ const delta=r=>r.total-byKey.get(base+r.ticker).total;
+ el('title').textContent=nameOf(selected);
+ el('detail').textContent='Compared with '+nameOf(base);
+ el('highlights').innerHTML=stocks.map(t=>{
+  const r=byKey.get(selected+t), gap=delta(r);
+  return '<div class="card"><b>'+t+'</b><strong class="'+color(r.total)+'">'+fmt(r.total,'total')+'</strong><span class="'+color(gap)+'">'+(gap>0?'+':'')+fmt(gap,'delta')+'</span><small>'+r.trades+' trades · '+fmt(r.drawdown,'drawdown')+' drawdown</small></div>';
+ }).join('');
+ el('quantity').textContent=el('metric').selectedOptions[0].text;
+ el('table').innerHTML=policies.map(p=>'<tr class="'+(p===base?'base':p===selected?'active':'')+'"><td><button data-key="'+p+'">'+nameOf(p)+'</button></td>'+stocks.map(t=>{
+ const r=byKey.get(p+t), v=metric==='delta'?delta(r):r[metric];
+ return '<td class="'+(['total','delta','cagr','expectancy','sharpe'].includes(metric)?color(v):'')+'">'+fmt(v,metric)+'</td>';
+ }).join('')+'</tr>').join('');
+}
+el('table').onclick=e=>{if(e.target.dataset.key){selected=e.target.dataset.key;refresh();el('title').scrollIntoView({block:'nearest'});}};
+document.querySelectorAll('select').forEach(s=>s.onchange=refresh);refresh();
+</script></html>

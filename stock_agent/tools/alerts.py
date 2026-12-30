@@ -15,7 +15,8 @@ from typing import Any
 import httpx
 
 from ..config import get_settings
-from .market_data import fetch_history_df, normalize_ticker
+from .entries import EntryPlan
+from .market_data import completed_daily_bars, fetch_history_df, normalize_ticker
 
 _schema_lock = threading.Lock()
 _initialized_dbs: set[str] = set()
@@ -86,6 +87,24 @@ def _ensure_schema(db_path: Path) -> None:
                 )
                 """
             )
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS setup_journal (
+                    alert_id INTEGER PRIMARY KEY REFERENCES alerts(id),
+                    ticker TEXT NOT NULL, as_of_date TEXT NOT NULL,
+                    strategy TEXT NOT NULL, side TEXT NOT NULL, horizon INTEGER NOT NULL,
+                    entry REAL NOT NULL, stop REAL NOT NULL, target REAL NOT NULL,
+                    probability REAL NOT NULL, confluence INTEGER NOT NULL,
+                    evidence TEXT NOT NULL, exit_date TEXT, outcome TEXT, net_return REAL,
+                    UNIQUE(ticker, as_of_date, strategy, side)
+                )
+            """)
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS paper_entries (
+                    alert_id INTEGER PRIMARY KEY REFERENCES setup_journal(alert_id),
+                    opening_date TEXT NOT NULL, opening_price REAL NOT NULL,
+                    entry_status TEXT NOT NULL, net_rr REAL
+                )
+            """)
             conn.commit()
         _initialized_dbs.add(key)
 
@@ -163,6 +182,7 @@ def reserve_event(
     enforce_cooldown: bool = True,
     enforce_daily_cap: bool = True,
     initial_status: str = "pending",
+    decision: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Atomically check cooldown & daily cap and insert pending reservation rows under BEGIN IMMEDIATE."""
     now = time.time()
@@ -236,6 +256,19 @@ def reserve_event(
                 )
                 record_ids[ch] = int(cur.lastrowid)
 
+            if decision is not None:
+                cursor = conn.execute("""
+                    INSERT INTO setup_journal
+                    (alert_id,ticker,as_of_date,strategy,side,horizon,entry,stop,target,
+                     probability,confluence,evidence) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(ticker,as_of_date,strategy,side) DO NOTHING
+                """, (record_ids["voice_call"], ticker, decision["as_of_date"], decision["name"],
+                      decision["side"], decision["horizon"], decision["entry"], decision["stop_loss"],
+                      decision["target"], confidence, decision["confluence_score"],
+                      json.dumps(decision, allow_nan=False)))
+                if not cursor.rowcount:
+                    conn.execute("ROLLBACK")
+                    return {"allowed": False, "reason": "Setup already journaled."}
             conn.execute("COMMIT")
             return {"allowed": True, "alert_group_id": group_id, "record_ids": record_ids}
         except Exception:
@@ -305,6 +338,13 @@ def save_prediction(forecast: dict[str, Any]) -> int | None:
         return None
     with closing(_connect()) as conn:
         conn.execute("BEGIN IMMEDIATE")
+        existing = conn.execute(
+            "SELECT id FROM predictions WHERE ticker=? AND as_of_date=? AND horizon_days=?",
+            (forecast["ticker"].upper(), forecast["as_of_date"], forecast["horizon_trading_days"]),
+        ).fetchone()
+        if existing:
+            conn.execute("COMMIT")
+            return int(existing["id"])
         cur = conn.execute(
             """
             INSERT INTO predictions
@@ -327,47 +367,110 @@ def save_prediction(forecast: dict[str, Any]) -> int | None:
         return int(cur.lastrowid)
 
 
+def reconcile_pending() -> dict[str, Any]:
+    """Fetch one history per pending ticker. An unavailable feed leaves records open."""
+    with closing(_connect()) as conn:
+        symbols = conn.execute("""
+            SELECT ticker FROM predictions WHERE resolved_at IS NULL
+            UNION SELECT ticker FROM setup_journal WHERE outcome IS NULL
+        """).fetchall()
+    report = {"directional": 0, "setups": 0, "errors": {}}
+    for row in symbols:
+        symbol = row["ticker"]
+        try:
+            df = completed_daily_bars(fetch_history_df(symbol, period="3y", interval="1d"), symbol)
+            report["setups"] += score_setup_history(symbol, df)
+            report["directional"] += score_direction_history(symbol, df)
+        except Exception as exc:
+            report["errors"][symbol] = str(exc)
+    return report
+
+
 def score_due_predictions() -> int:
-    """Score unresolved predictions whose horizon in trading days has elapsed."""
+    """Return the number of newly resolved directional forecasts."""
+    return reconcile_pending()["directional"]
+
+
+def score_direction_history(symbol: str, df: Any) -> int:
+    dates = {str(d.date()): i for i, d in enumerate(df.index)}
+    scored = 0
     with closing(_connect()) as conn:
         rows = conn.execute(
-            "SELECT * FROM predictions WHERE resolved_at IS NULL ORDER BY id ASC"
+            "SELECT * FROM predictions WHERE ticker=? AND resolved_at IS NULL", (symbol,)
         ).fetchall()
+        for row in rows:
+            start = dates.get(row["as_of_date"])
+            if start is None or start + row["horizon_days"] >= len(df):
+                continue
+            actual = float(df["Close"].iloc[start + row["horizon_days"]])
+            base = float(df["Close"].iloc[start])
+            change = (actual / base - 1) * 100
+            bias = row["direction_bias"]
+            correct = {"BULLISH": int(change > 0), "BEARISH": int(change < 0)}.get(bias)
+            scored += conn.execute(
+                """UPDATE predictions SET resolved_at=?, actual_price=?, actual_return_pct=?, correct=?
+                   WHERE id=? AND resolved_at IS NULL""",
+                (datetime.now(timezone.utc).isoformat(), round(actual, 4), round(change, 2), correct, row["id"]),
+            ).rowcount
+    return scored
+
+
+def score_setup_history(ticker: str, df: Any) -> int:
+    """Resolve paper barriers on finalized bars, once, without truncating pending timeouts."""
+    from .prediction import triple_barrier_outcome
+
+    dates = [str(d.date()) for d in df.index]
+    if dates != sorted(set(dates)):
+        raise ValueError("Daily bars must be unique and ordered")
     scored = 0
-    for r in rows:
-        try:
-            df = fetch_history_df(r["ticker"], period="6mo", interval="1d")
-            dates = [str(d.date()) for d in df.index]
-            if r["as_of_date"] not in dates:
+    with closing(_connect()) as conn:
+        rows = conn.execute(
+            "SELECT * FROM setup_journal WHERE ticker=? AND outcome IS NULL", (ticker,)
+        ).fetchall()
+        for row in rows:
+            if row["as_of_date"] not in dates:
                 continue
-            start_idx = dates.index(r["as_of_date"])
-            target_idx = start_idx + int(r["horizon_days"])
-            if target_idx >= len(df):
+            start = dates.index(row["as_of_date"])
+            bars = df.iloc[start:start + row["horizon"] + 1]
+            # Adjust levels to the same split/dividend basis as the refreshed history.
+            scale = float(bars["Close"].iloc[0]) / row["entry"]
+            entry = row["entry"]
+            band = json.loads(row["evidence"]).get("entry_plan")
+            if band:
+                if len(bars) < 2 or "Open" not in bars:
+                    continue
+                plan = EntryPlan(entry, row["stop"], row["target"], band["leg_bps"], row["side"])
+                # Keep the opening price on the original signal's adjustment basis.
+                opening = float(bars["Open"].iloc[1]) / scale
+                status, rr = plan.check(opening)
+                conn.execute("""
+                    INSERT OR IGNORE INTO paper_entries
+                    (alert_id, opening_date, opening_price, entry_status, net_rr) VALUES (?,?,?,?,?)
+                """, (row["alert_id"], dates[start+1], opening, status, rr))
+                fill = conn.execute("SELECT * FROM paper_entries WHERE alert_id=?", (row["alert_id"],)).fetchone()
+                if fill["opening_date"] != dates[start+1]:
+                    raise ValueError("Opening session changed since first observation")
+                if fill["entry_status"] != "FILLED":
+                    scored += conn.execute("""
+                        UPDATE setup_journal SET outcome='MISSED', exit_date=?
+                        WHERE alert_id=? AND outcome IS NULL
+                    """, (fill["opening_date"], row["alert_id"])).rowcount
+                    continue
+                entry = fill["opening_price"]
+            result = triple_barrier_outcome(
+                bars, 0, row["side"], entry * scale, row["stop"] * scale,
+                row["target"] * scale, row["horizon"],
+            )
+            if band:
+                result["net_return"] = plan.net_return(entry, result["exit_price"]/scale)
+            if result["exit_reason"] == "TIMEOUT" and len(bars) <= row["horizon"]:
                 continue
-            actual_price = float(df["Close"].iloc[target_idx])
-            base_price = float(r["price_at_pred"])
-            actual_ret_pct = round((actual_price / base_price - 1.0) * 100.0, 2) if base_price > 0 else 0.0
-            bias = r["direction_bias"]
-            if bias == "BULLISH":
-                correct = int(actual_ret_pct > 0)
-            elif bias == "BEARISH":
-                correct = int(actual_ret_pct < 0)
-            else:
-                correct = None
-            with closing(_connect()) as conn:
-                conn.execute("BEGIN IMMEDIATE")
-                conn.execute(
-                    """
-                    UPDATE predictions
-                    SET resolved_at = ?, actual_price = ?, actual_return_pct = ?, correct = ?
-                    WHERE id = ?
-                    """,
-                    (datetime.now(timezone.utc).isoformat(), round(actual_price, 4), actual_ret_pct, correct, r["id"]),
-                )
-                conn.execute("COMMIT")
-            scored += 1
-        except Exception:
-            continue
+            scored += conn.execute(
+                """UPDATE setup_journal SET outcome=?, exit_date=?, net_return=?
+                   WHERE alert_id=? AND outcome IS NULL""",
+                (result["exit_reason"], dates[start + result["exit_idx"]],
+                 result["net_return"], row["alert_id"]),
+            ).rowcount
     return scored
 
 
@@ -377,6 +480,15 @@ def list_predictions_with_stats(limit: int = 50) -> dict[str, Any]:
             "SELECT * FROM predictions ORDER BY id DESC LIMIT ?",
             (max(1, min(int(limit), 200)),),
         ).fetchall()
+        setups = conn.execute("""
+            SELECT j.*, a.status AS delivery_status, p.opening_date, p.opening_price,
+                   p.entry_status, p.net_rr FROM setup_journal j
+            JOIN alerts a ON a.id=j.alert_id LEFT JOIN paper_entries p ON p.alert_id=j.alert_id
+            ORDER BY j.alert_id DESC LIMIT ?
+        """, (max(1, min(int(limit), 200)),)).fetchall()
+        outcomes = {r["outcome"]: r["n"] for r in conn.execute(
+            "SELECT outcome, COUNT(*) AS n FROM setup_journal WHERE outcome IS NOT NULL GROUP BY outcome"
+        )}
         stat = conn.execute(
             """
             SELECT COUNT(*) AS resolved_count,
@@ -385,9 +497,14 @@ def list_predictions_with_stats(limit: int = 50) -> dict[str, Any]:
             WHERE correct IS NOT NULL
             """
         ).fetchone()
+    missed = outcomes.pop("MISSED", 0)
     resolved = int(stat["resolved_count"]) if stat and stat["resolved_count"] else 0
     hits = int(stat["hits"]) if stat and stat["hits"] else 0
     return {
+        "setup_journal": [dict(r) for r in setups],
+        "paper_outcomes": outcomes,
+        "paper_missed_entries": missed,
+        "paper_target_hit_rate": outcomes.get("TP", 0) / sum(outcomes.values()) if outcomes else None,
         "resolved_directional_count": resolved,
         "hits": hits,
         "live_hit_rate": round(hits / resolved, 3) if resolved > 0 else None,
